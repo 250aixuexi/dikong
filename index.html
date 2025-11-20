@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>无人机路径规划智能体</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); min-height: 100vh; }
+        .container { max-width: 1400px; margin: 0 auto; padding: 20px; }
+
+        .header { text-align: center; color: white; margin-bottom: 30px; }
+        .header h1 { font-size: 2.5em; margin-bottom: 10px; text-shadow: 2px 2px 4px rgba(0,0,0,0.3); }
+        .header p { font-size: 1.2em; opacity: 0.9; }
+
+        .card { background: white; border-radius: 15px; padding: 25px; margin-bottom: 25px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); transition: transform 0.3s ease; }
+        .card:hover { transform: translateY(-5px); }
+
+        .chat-container { display: flex; flex-direction: column; height: 400px; }
+        .chat-messages { flex: 1; overflow-y: auto; padding: 15px; background: #f8f9fa; border-radius: 10px; margin-bottom: 15px; }
+        .message { margin-bottom: 15px; padding: 12px 18px; border-radius: 20px; max-width: 80%; animation: fadeIn 0.3s ease; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .user-message { background: linear-gradient(135deg, #667eea, #764ba2); color: white; margin-left: auto; border-bottom-right-radius: 5px; }
+        .bot-message { background: #e9ecef; color: #333; margin-right: auto; border-bottom-left-radius: 5px; }
+
+        .chat-input { display: flex; gap: 10px; }
+        .chat-input input { flex: 1; padding: 12px 20px; border: 2px solid #e9ecef; border-radius: 25px; font-size: 16px; outline: none; transition: border-color 0.3s ease; }
+        .chat-input input:focus { border-color: #667eea; }
+        .chat-input button { padding: 12px 30px; background: linear-gradient(135deg, #667eea, #764ba2); color: white; border: none; border-radius: 25px; cursor: pointer; font-size: 16px; transition: transform 0.2s ease; }
+        .chat-input button:hover { transform: scale(1.05); }
+
+        .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 20px; }
+        .control-group { display: flex; flex-direction: column; }
+        .control-group label { margin-bottom: 8px; font-weight: 600; color: #555; }
+        .control-group input, .control-group select { padding: 12px; border: 2px solid #e9ecef; border-radius: 8px; font-size: 16px; }
+
+        .results-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 25px; }
+
+        .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 15px; }
+        .metric-card { background: linear-gradient(135deg, #667eea, #764ba2); color: white; padding: 20px; border-radius: 10px; text-align: center; }
+        .metric-value { font-size: 2em; font-weight: bold; margin: 10px 0; }
+        .metric-label { font-size: 0.9em; opacity: 0.9; }
+
+        .preset-buttons { display: flex; gap: 10px; flex-wrap: wrap; }
+        .preset-btn { padding: 10px 20px; background: #e9ecef; border: none; border-radius: 20px; cursor: pointer; transition: all 0.3s ease; }
+        .preset-btn:hover { background: #667eea; color: white; }
+        .preset-btn.active { background: linear-gradient(135deg, #667eea, #764ba2); color: white; }
+
+        #routeCanvas { width: 100%; height: 500px; background: white; border-radius: 10px; border: 2px solid #e9ecef; }
+
+        .loading { display: none; text-align: center; padding: 20px; }
+        .spinner { border: 4px solid #f3f3f3; border-top: 4px solid #667eea; border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; margin: 0 auto 15px; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🚁 无人机路径规划智能体</h1>
+            <p>基于粒子群算法的智能调度系统 - 纯前端实现</p>
+        </div>
+
+        <div class="card">
+            <h2>💬 智能对话调度</h2>
+            <div class="chat-container">
+                <div id="chatMessages" class="chat-messages">
+                    <div class="message bot-message">
+                        🤖 您好！我是无人机路径规划智能体。请告诉我您的优化需求，比如："成本优先优化30个订单" 或 "时效优先处理紧急配送"
+                    </div>
+                </div>
+                <div class="chat-input">
+                    <input type="text" id="userInput" placeholder="输入指令，如：成本优先模式优化50个订单..." onkeypress="handleKeyPress(event)">
+                    <button onclick="sendMessage()">发送指令</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>⚙️ 优化参数预设</h2>
+            <div class="preset-buttons">
+                <button class="preset-btn active" onclick="setPreset('成本优先')">💰 成本优先</button>
+                <button class="preset-btn" onclick="setPreset('时效优先')">⚡ 时效优先</button>
+                <button class="preset-btn" onclick="setPreset('平衡模式')">⚖️ 平衡模式</button>
+                <button class="preset-btn" onclick="setPreset('大规模订单')">📦 大规模订单</button>
+                <button class="preset-btn" onclick="setPreset('快速响应')">🎯 快速响应</button>
+            </div>
+
+            <div class="controls" style="margin-top: 20px;">
+                <div class="control-group">
+                    <label>订单数量</label>
+                    <input type="number" id="numOrders" value="20" min="5" max="100">
+                </div>
+                <div class="control-group">
+                    <label>无人机数量</label>
+                    <input type="number" id="numDrones" value="5" min="1" max="10">
+                </div>
+                <div class="control-group">
+                    <label>优化模式</label>
+                    <select id="optimizationMode">
+                        <option value="成本优先">成本优先</option>
+                        <option value="时效优先">时效优先</option>
+                        <option value="平衡模式" selected>平衡模式</option>
+                        <option value="大规模订单">大规模订单</option>
+                        <option value="快速响应">快速响应</option>
+                    </select>
+                </div>
+            </div>
+
+            <button onclick="runOptimization()" style="width: 100%; padding: 15px; background: linear-gradient(135deg, #28a745, #20c997); color: white; border: none; border-radius: 10px; font-size: 18px; cursor: pointer; margin-top: 15px;">
+                🚀 开始智能优化
+            </button>
+        </div>
+
+        <div class="loading" id="loadingIndicator">
+            <div class="spinner"></div>
+            <p>智能体正在优化路径规划，请稍候...</p>
+        </div>
+
+        <div class="results-grid">
+            <div class="card">
+                <h2>🗺️ 路径规划可视化</h2>
+                <canvas id="routeCanvas"></canvas>
+            </div>
+
+            <div class="card">
+                <h2>📊 优化结果</h2>
+                <div class="metrics">
+                    <div class="metric-card">
+                        <div class="metric-label">适应度值</div>
+                        <div class="metric-value" id="fitnessValue">-</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">总成本 (km)</div>
+                        <div class="metric-value" id="totalCost">-</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">总延迟 (min)</div>
+                        <div class="metric-value" id="totalDelay">-</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">完成率</div>
+                        <div class="metric-value" id="completionRate">-</div>
+                    </div>
+                </div>
+
+                <div style="margin-top: 20px;">
+                    <h3>📈 收敛曲线</h3>
+                    <canvas id="convergenceChart" height="200"></canvas>
+                </div>
+
+                <div style="margin-top: 20px;">
+                    <h3>🛸 无人机任务分配</h3>
+                    <div id="droneAssignment"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==================== 数据模型 ====================
+        class Order {
+            constructor(id, location, weight, due_time, service_time = 5) {
+                this.id = id;
+                this.location = location;  // [x, y] 坐标
+                this.weight = weight;      // 重量 kg
+                this.due_time = due_time;  // 最晚服务时间
+                this.service_time = service_time; // 服务时间分钟
+            }
+        }
+
+        class Drone {
+            constructor(id, max_load = 15.0, battery = 25.0, speed = 40.0 / 60.0) {
+                this.id = id;
+                this.max_load = max_load;  // 最大载重 kg
+                this.battery = battery;    // 电池容量 km
+                this.speed = speed;        // 速度 km/min
+            }
+        }
+
+        class Solution {
+            constructor(routes, total_cost = 0.0, total_delay = 0.0, fitness = 0.0, completion_rate = 0.0) {
+                this.routes = routes;              // 每个无人机的订单序列
+                this.total_cost = total_cost;      // 总成本
+                this.total_delay = total_delay;    // 总延迟
+                this.fitness = fitness;            // 适应度
+                this.completion_rate = completion_rate; // 完成率
+            }
+        }
+
+        // ==================== 粒子群算法 ====================
+        class ParticleSwarmOptimizer {
+            constructor(orders, drones, params) {
+                this.orders = orders;
+                this.drones = drones;
+                this.num_orders = orders.length;
+                this.num_drones = drones.length;
+                this.depot_location = [5.0, 5.0];
+
+                // 算法参数
+                this.pop_size = params.pop_size || 50;
+                this.max_gen = params.max_gen || 200;
+                this.w_max = params.w_max || 0.9;
+                this.w_min = params.w_min || 0.4;
+                this.c1 = params.c1 || 0.5;
+                this.c2 = params.c2 || 0.5;
+                this.lambda1 = params.lambda1 || 1.0;  // 成本权重
+                this.lambda2 = params.lambda2 || 10.0; // 延迟权重
+                this.penalty_coef = params.penalty_coef || 100000;
+
+                // 初始化种群
+                this.population = [];
+                this.pbest = [];
+                this.pbest_fitness = new Array(this.pop_size).fill(0);
+                this.gbest = null;
+                this.gbest_fitness = -Infinity;
+            }
+
+            initialize_population() {
+                this.population = [];
+                for (let i = 0; i < this.pop_size; i++) {
+                    let particle = this.create_particle();
+                    this.population.push(particle);
+                }
+                this.pbest = JSON.parse(JSON.stringify(this.population));
+            }
+
+            create_particle() {
+                let particle = Array(this.num_drones).fill().map(() => []);
+                let order_indices = Array.from({length: this.num_orders}, (_, i) => i);
+                
+                // Fisher-Yates 洗牌算法
+                for (let i = order_indices.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [order_indices[i], order_indices[j]] = [order_indices[j], order_indices[i]];
+                }
+
+                for (let order_idx of order_indices) {
+                    let drone_idx = Math.floor(Math.random() * this.num_drones);
+                    if (particle[drone_idx].length === 0) {
+                        particle[drone_idx] = [order_idx];
+                    } else {
+                        let pos = Math.floor(Math.random() * (particle[drone_idx].length + 1));
+                        particle[drone_idx].splice(pos, 0, order_idx);
+                    }
+                }
+
+                return particle;
+            }
+
+            calculate_fitness(particle) {
+                let total_cost = 0.0;
+                let total_delay = 0.0;
+                let penalty = 0.0;
+
+                for (let drone_idx = 0; drone_idx < this.num_drones; drone_idx++) {
+                    let route = particle[drone_idx];
+                    if (route.length === 0) continue;
+
+                    let drone = this.drones[drone_idx];
+                    let current_load = 0.0;
+                    let current_time = 0.0;
+                    let current_pos = [...this.depot_location];
+                    let total_distance = 0.0;
+
+                    // 执行配送路径
+                    for (let order_idx of route) {
+                        let order = this.orders[order_idx];
+                        let target_pos = order.location;
+
+                        // 计算距离和时间
+                        let dx = current_pos[0] - target_pos[0];
+                        let dy = current_pos[1] - target_pos[1];
+                        let distance = Math.sqrt(dx * dx + dy * dy);
+                        let travel_time = distance / drone.speed;
+
+                        // 更新时间
+                        current_time += travel_time;
+
+                        // 计算延迟
+                        if (current_time > order.due_time) {
+                            total_delay += (current_time - order.due_time);
+                        }
+
+                        current_time += order.service_time;
+                        current_load += order.weight;
+                        total_distance += distance;
+                        current_pos = [...target_pos];
+                    }
+
+                    // 返回配送中心
+                    let dx = current_pos[0] - this.depot_location[0];
+                    let dy = current_pos[1] - this.depot_location[1];
+                    let return_distance = Math.sqrt(dx * dx + dy * dy);
+                    total_distance += return_distance;
+                    total_cost += total_distance;
+
+                    // 约束检查
+                    if (current_load > drone.max_load) {
+                        penalty += Math.pow(current_load - drone.max_load, 2);
+                    }
+
+                    let energy_consumption = total_distance * (1 + 0.05 * current_load);
+                    if (energy_consumption > drone.battery) {
+                        penalty += Math.pow(energy_consumption - drone.battery, 2);
+                    }
+                }
+
+                // 计算综合目标值和适应度
+                let Z = this.lambda1 * total_cost + this.lambda2 * total_delay;
+                let fitness = 1.0 / (Z + this.penalty_coef * penalty);
+
+                return { fitness, total_cost, total_delay, penalty };
+            }
+
+            update_particle(particle, pbest, gbest, w) {
+                let new_particle = JSON.parse(JSON.stringify(particle));
+
+                // 向个体最优学习
+                if (Math.random() < this.c1) {
+                    new_particle = this.learn_from_best(new_particle, pbest);
+                }
+
+                // 向全局最优学习
+                if (Math.random() < this.c2) {
+                    new_particle = this.learn_from_best(new_particle, gbest);
+                }
+
+                // 随机变异
+                new_particle = this.random_mutation(new_particle);
+
+                return new_particle;
+            }
+
+            learn_from_best(particle, best_particle) {
+                for (let drone_idx = 0; drone_idx < this.num_drones; drone_idx++) {
+                    let best_route = best_particle[drone_idx];
+                    if (best_route.length >= 2) {
+                        // 随机选择路径片段
+                        let start_pos = Math.floor(Math.random() * (best_route.length - 1));
+                        let end_pos = Math.min(start_pos + Math.floor(Math.random() * 3) + 1, best_route.length);
+
+                        if (start_pos < end_pos) {
+                            let path_segment = best_route.slice(start_pos, end_pos);
+
+                            // 插入到当前粒子
+                            let insert_pos = Math.floor(Math.random() * (particle[drone_idx].length + 1));
+                            particle[drone_idx] = [
+                                ...particle[drone_idx].slice(0, insert_pos),
+                                ...path_segment,
+                                ...particle[drone_idx].slice(insert_pos)
+                            ];
+                        }
+                    }
+                }
+
+                // 修复粒子
+                return this.repair_particle(particle);
+            }
+
+            random_mutation(particle) {
+                if (Math.random() < 0.3) {
+                    // 选择两个非空无人机交换订单
+                    let non_empty_drones = [];
+                    for (let i = 0; i < this.num_drones; i++) {
+                        if (particle[i].length > 0) non_empty_drones.push(i);
+                    }
+                    
+                    if (non_empty_drones.length >= 2) {
+                        let [drone1, drone2] = this.getRandomElements(non_empty_drones, 2);
+                        if (particle[drone1].length > 0 && particle[drone2].length > 0) {
+                            let pos1 = Math.floor(Math.random() * particle[drone1].length);
+                            let pos2 = Math.floor(Math.random() * particle[drone2].length);
+
+                            // 交换订单
+                            [particle[drone1][pos1], particle[drone2][pos2]] = 
+                            [particle[drone2][pos2], particle[drone1][pos1]];
+                        }
+                    }
+                }
+
+                return particle;
+            }
+
+            getRandomElements(arr, n) {
+                let shuffled = [...arr];
+                for (let i = shuffled.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+                }
+                return shuffled.slice(0, n);
+            }
+
+            repair_particle(particle) {
+                let all_orders = new Set(Array.from({length: this.num_orders}, (_, i) => i));
+                let assigned_orders = new Set();
+
+                // 收集所有已分配订单
+                for (let route of particle) {
+                    for (let order of route) {
+                        assigned_orders.add(order);
+                    }
+                }
+
+                // 找出重复订单
+                let order_count = {};
+                for (let route of particle) {
+                    for (let order of route) {
+                        order_count[order] = (order_count[order] || 0) + 1;
+                    }
+                }
+
+                let duplicate_orders = new Set();
+                for (let [order, count] of Object.entries(order_count)) {
+                    if (count > 1) duplicate_orders.add(parseInt(order));
+                }
+
+                // 移除重复订单（保留每个订单的第一次出现）
+                for (let drone_idx = 0; drone_idx < this.num_drones; drone_idx++) {
+                    let route = particle[drone_idx];
+                    let new_route = [];
+                    let seen_in_this_route = new Set();
+
+                    for (let order of route) {
+                        if (duplicate_orders.has(order) && seen_in_this_route.has(order)) {
+                            continue; // 跳过重复
+                        }
+                        new_route.push(order);
+                        seen_in_this_route.add(order);
+                    }
+
+                    particle[drone_idx] = new_route;
+                }
+
+                // 重新收集已分配订单并补充缺失
+                assigned_orders = new Set();
+                for (let route of particle) {
+                    for (let order of route) {
+                        assigned_orders.add(order);
+                    }
+                }
+
+                let missing_orders = new Set([...all_orders].filter(x => !assigned_orders.has(x)));
+                for (let order of missing_orders) {
+                    let drone_idx = Math.floor(Math.random() * this.num_drones);
+                    if (particle[drone_idx].length === 0) {
+                        particle[drone_idx] = [order];
+                    } else {
+                        let pos = Math.floor(Math.random() * (particle[drone_idx].length + 1));
+                        particle[drone_idx].splice(pos, 0, order);
+                    }
+                }
+
+                return particle;
+            }
+
+            run() {
+                let start_time = Date.now();
+
+                // 初始化
+                this.initialize_population();
+
+                // 计算初始适应度
+                for (let i = 0; i < this.pop_size; i++) {
+                    let { fitness } = this.calculate_fitness(this.population[i]);
+                    this.pbest_fitness[i] = fitness;
+
+                    if (fitness > this.gbest_fitness) {
+                        this.gbest_fitness = fitness;
+                        this.gbest = JSON.parse(JSON.stringify(this.population[i]));
+                    }
+                }
+
+                let fitness_history = [];
+
+                // 主循环
+                for (let generation = 0; generation < this.max_gen; generation++) {
+                    // 更新惯性权重
+                    let w = this.w_max - (this.w_max - this.w_min) * generation / this.max_gen;
+
+                    // 更新每个粒子
+                    for (let i = 0; i < this.pop_size; i++) {
+                        let new_particle = this.update_particle(
+                            this.population[i], this.pbest[i], this.gbest, w
+                        );
+
+                        let { fitness } = this.calculate_fitness(new_particle);
+
+                        // 更新个体最优
+                        if (fitness > this.pbest_fitness[i]) {
+                            this.pbest[i] = JSON.parse(JSON.stringify(new_particle));
+                            this.pbest_fitness[i] = fitness;
+                        }
+
+                        this.population[i] = new_particle;
+                    }
+
+                    // 更新全局最优
+                    let best_idx = this.pbest_fitness.indexOf(Math.max(...this.pbest_fitness));
+                    if (this.pbest_fitness[best_idx] > this.gbest_fitness) {
+                        this.gbest_fitness = this.pbest_fitness[best_idx];
+                        this.gbest = JSON.parse(JSON.stringify(this.pbest[best_idx]));
+                    }
+
+                    fitness_history.push(this.gbest_fitness);
+
+                    // 打印进度
+                    if (generation % 50 === 0) {
+                        console.log(`Generation ${generation}, Best Fitness: ${this.gbest_fitness.toFixed(6)}`);
+                    }
+                }
+
+                let computation_time = (Date.now() - start_time) / 1000;
+
+                // 计算最终解的质量指标
+                let { fitness: final_fitness, total_cost, total_delay, penalty } = this.calculate_fitness(this.gbest);
+                let completed_orders = this.gbest.reduce((sum, route) => sum + route.length, 0);
+                let completion_rate = completed_orders / this.num_orders * 100;
+
+                let result = new Solution(
+                    this.gbest,
+                    total_cost,
+                    total_delay,
+                    final_fitness,
+                    completion_rate
+                );
+
+                return { result, fitness_history, computation_time };
+            }
+        }
+
+        // ==================== 无人机调度智能体 ====================
+        class DroneSchedulingAgent {
+            constructor() {
+                this.parameter_presets = {
+                    '成本优先': {lambda1: 1, lambda2: 5, pop_size: 50, max_gen: 200},
+                    '时效优先': {lambda1: 1, lambda2: 20, pop_size: 80, max_gen: 300},
+                    '平衡模式': {lambda1: 1, lambda2: 10, pop_size: 60, max_gen: 250},
+                    '大规模订单': {lambda1: 1, lambda2: 8, pop_size: 100, max_gen: 500},
+                    '快速响应': {lambda1: 1, lambda2: 15, pop_size: 30, max_gen: 100}
+                };
+            }
+
+            process_natural_language(user_input) {
+                let user_input_lower = user_input.toLowerCase();
+
+                for (let [preset_name, params] of Object.entries(this.parameter_presets)) {
+                    if (user_input.includes(preset_name)) {
+                        return {
+                            mode: preset_name,
+                            params: params,
+                            response: `已切换到【${preset_name}】优化策略`
+                        };
+                    }
+                }
+
+                // 关键词匹配
+                if (['成本', '省钱', '节约'].some(word => user_input_lower.includes(word))) {
+                    return {
+                        mode: "成本优先",
+                        params: this.parameter_presets['成本优先'],
+                        response: "已启用成本优先模式，将重点优化运营成本"
+                    };
+                } else if (['时效', '快速', '紧急'].some(word => user_input_lower.includes(word))) {
+                    return {
+                        mode: "时效优先",
+                        params: this.parameter_presets['时效优先'],
+                        response: "已启用时效优先模式，将优先保证配送时效"
+                    };
+                } else if (['大规模', '大量', '很多'].some(word => user_input_lower.includes(word))) {
+                    return {
+                        mode: "大规模订单",
+                        params: this.parameter_presets['大规模订单'],
+                        response: "已启用大规模订单模式，适合处理大量订单"
+                    };
+                } else {
+                    return {
+                        mode: "平衡模式",
+                        params: this.parameter_presets['平衡模式'],
+                        response: "已启用平衡模式，在成本和时效间取得平衡"
+                    };
+                }
+            }
+
+            generate_test_orders(num_orders) {
+                let orders = [];
+                for (let i = 0; i < num_orders; i++) {
+                    orders.push(new Order(
+                        i,
+                        [Math.random() * 10, Math.random() * 10],
+                        Math.random() * 4 + 1,
+                        Math.random() * 180 + 60
+                    ));
+                }
+                return orders;
+            }
+
+            generate_drones(num_drones) {
+                let drones = [];
+                for (let i = 0; i < num_drones; i++) {
+                    drones.push(new Drone(i));
+                }
+                return drones;
+            }
+        }
+
+        // ==================== 前端交互逻辑 ====================
+        let currentPreset = '平衡模式';
+        let convergenceChart = null;
+        let agent = new DroneSchedulingAgent();
+
+        function setPreset(preset) {
+            currentPreset = preset;
+            document.getElementById('optimizationMode').value = preset;
+
+            // 更新按钮状态
+            document.querySelectorAll('.preset-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+
+            addMessage(`已切换到【${preset}】模式`, 'bot');
+        }
+
+        function handleKeyPress(event) {
+            if (event.key === 'Enter') {
+                sendMessage();
+            }
+        }
+
+        function addMessage(text, sender) {
+            const chatMessages = document.getElementById('chatMessages');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${sender}-message`;
+            messageDiv.textContent = text;
+            chatMessages.appendChild(messageDiv);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        function sendMessage() {
+            const userInput = document.getElementById('userInput');
+            const text = userInput.value.trim();
+
+            if (!text) return;
+
+            addMessage(text, 'user');
+            userInput.value = '';
+
+            // 显示加载指示器
+            document.getElementById('loadingIndicator').style.display = 'block';
+
+            // 使用setTimeout模拟异步处理
+            setTimeout(() => {
+                try {
+                    const num_orders = parseInt(document.getElementById('numOrders').value);
+                    const num_drones = parseInt(document.getElementById('numDrones').value);
+                    
+                    // 处理自然语言指令
+                    const instruction_result = agent.process_natural_language(text);
+                    const algorithm_params = instruction_result.params;
+                    const response_message = instruction_result.response;
+
+                    // 运行优化
+                    const result = runOptimizationInternal(num_orders, num_drones, algorithm_params);
+                    
+                    addMessage(`${response_message} - 优化完成！`, 'bot');
+                    displayResults(result);
+                } catch (error) {
+                    addMessage(`❌ 处理失败: ${error.message}`, 'bot');
+                } finally {
+                    document.getElementById('loadingIndicator').style.display = 'none';
+                }
+            }, 1000);
+        }
+
+        function runOptimization() {
+            const num_orders = parseInt(document.getElementById('numOrders').value);
+            const num_drones = parseInt(document.getElementById('numDrones').value);
+            const mode = document.getElementById('optimizationMode').value;
+
+            addMessage(`开始${mode}优化，订单数: ${num_orders}, 无人机数: ${num_drones}`, 'user');
+
+            document.getElementById('loadingIndicator').style.display = 'block';
+
+            // 使用setTimeout模拟异步处理
+            setTimeout(() => {
+                try {
+                    const algorithm_params = agent.parameter_presets[mode];
+                    const result = runOptimizationInternal(num_orders, num_drones, algorithm_params);
+                    
+                    addMessage(`✅ 优化完成！`, 'bot');
+                    displayResults(result);
+                } catch (error) {
+                    addMessage(`❌ 优化失败: ${error.message}`, 'bot');
+                } finally {
+                    document.getElementById('loadingIndicator').style.display = 'none';
+                }
+            }, 1000);
+        }
+
+        function runOptimizationInternal(num_orders, num_drones, algorithm_params) {
+            // 生成测试数据
+            const orders = agent.generate_test_orders(num_orders);
+            const drones = agent.generate_drones(num_drones);
+
+            // 运行粒子群算法
+            const optimizer = new ParticleSwarmOptimizer(orders, drones, algorithm_params);
+            const { result, fitness_history, computation_time } = optimizer.run();
+
+            // 准备响应数据
+            return {
+                status: 'success',
+                message: '优化完成',
+                computation_time: Math.round(computation_time * 100) / 100,
+                fitness: result.fitness,
+                total_cost: Math.round(result.total_cost * 100) / 100,
+                total_delay: Math.round(result.total_delay * 100) / 100,
+                completion_rate: Math.round(result.completion_rate * 10) / 10,
+                routes: result.routes,
+                orders_data: orders.map(order => ({
+                    id: order.id,
+                    location: order.location,
+                    weight: order.weight,
+                    due_time: order.due_time
+                })),
+                fitness_history: fitness_history
+            };
+        }
+
+        function displayResults(result) {
+            // 更新指标
+            document.getElementById('fitnessValue').textContent = result.fitness.toExponential(2);
+            document.getElementById('totalCost').textContent = result.total_cost;
+            document.getElementById('totalDelay').textContent = result.total_delay;
+            document.getElementById('completionRate').textContent = result.completion_rate + '%';
+
+            // 绘制收敛曲线
+            drawConvergenceChart(result.fitness_history);
+
+            // 显示无人机分配
+            displayDroneAssignment(result.routes);
+
+            // 绘制路径
+            const vizData = getVisualizationData(result.routes, result.orders_data);
+            drawRoutes(vizData);
+        }
+
+        function getVisualizationData(routes, orders_data) {
+            const visualization_data = {
+                depot: [5, 5],  // 配送中心位置
+                routes: []
+            };
+
+            routes.forEach((route, drone_idx) => {
+                if (route.length > 0) {
+                    let path = [visualization_data.depot];  // 从配送中心开始
+
+                    route.forEach(order_idx => {
+                        const order = orders_data.find(o => o.id === order_idx);
+                        if (order) {
+                            path.push(order.location);
+                        }
+                    });
+
+                    path.push(visualization_data.depot);  // 返回配送中心
+
+                    visualization_data.routes.push({
+                        drone_id: drone_idx,
+                        path: path,
+                        color: `hsl(${drone_idx * 60}, 70%, 50%)`,
+                        order_count: route.length
+                    });
+                }
+            });
+
+            return visualization_data;
+        }
+
+        function drawConvergenceChart(fitnessHistory) {
+            const ctx = document.getElementById('convergenceChart').getContext('2d');
+
+            if (convergenceChart) {
+                convergenceChart.destroy();
+            }
+
+            convergenceChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: Array.from({length: fitnessHistory.length}, (_, i) => i + 1),
+                    datasets: [{
+                        label: '适应度值',
+                        data: fitnessHistory,
+                        borderColor: '#667eea',
+                        backgroundColor: 'rgba(102, 126, 234, 0.1)',
+                        borderWidth: 2,
+                        fill: true,
+                        tension: 0.4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    scales: {
+                        x: { title: { display: true, text: '迭代次数' } },
+                        y: { title: { display: true, text: '适应度' } }
+                    }
+                }
+            });
+        }
+
+        function displayDroneAssignment(routes) {
+            const container = document.getElementById('droneAssignment');
+            container.innerHTML = '';
+
+            routes.forEach((route, droneIdx) => {
+                const droneDiv = document.createElement('div');
+                droneDiv.style.cssText = 'background: #f8f9fa; padding: 10px; margin: 5px 0; border-radius: 5px; border-left: 4px solid hsl(' + (droneIdx * 60) + ', 70%, 50%);';
+                droneDiv.innerHTML = `<strong>无人机 ${droneIdx + 1}:</strong> ${route.length} 个订单`;
+                container.appendChild(droneDiv);
+            });
+        }
+
+        function drawRoutes(vizData) {
+            const canvas = document.getElementById('routeCanvas');
+            const ctx = canvas.getContext('2d');
+
+            // 设置canvas尺寸
+            canvas.width = canvas.offsetWidth;
+            canvas.height = canvas.offsetHeight;
+
+            // 清空画布
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 设置缩放和偏移
+            const padding = 50;
+            const scale = Math.min(
+                (canvas.width - 2 * padding) / 10,
+                (canvas.height - 2 * padding) / 10
+            );
+
+            function toCanvasCoords(x, y) {
+                return {
+                    x: padding + x * scale,
+                    y: canvas.height - padding - y * scale
+                };
+            }
+
+            // 绘制网格
+            ctx.strokeStyle = '#e9ecef';
+            ctx.lineWidth = 1;
+            for (let i = 0; i <= 10; i++) {
+                // 水平线
+                let start = toCanvasCoords(0, i);
+                let end = toCanvasCoords(10, i);
+                ctx.beginPath();
+                ctx.moveTo(start.x, start.y);
+                ctx.lineTo(end.x, end.y);
+                ctx.stroke();
+
+                // 垂直线
+                start = toCanvasCoords(i, 0);
+                end = toCanvasCoords(i, 10);
+                ctx.beginPath();
+                ctx.moveTo(start.x, start.y);
+                ctx.lineTo(end.x, end.y);
+                ctx.stroke();
+            }
+
+            // 绘制配送中心
+            const depotPos = toCanvasCoords(vizData.depot[0], vizData.depot[1]);
+            ctx.fillStyle = '#dc3545';
+            ctx.beginPath();
+            ctx.arc(depotPos.x, depotPos.y, 8, 0, 2 * Math.PI);
+            ctx.fill();
+            ctx.fillStyle = 'white';
+            ctx.font = 'bold 12px Arial';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('仓库', depotPos.x, depotPos.y - 15);
+
+            // 绘制路径
+            vizData.routes.forEach(route => {
+                if (route.path.length < 2) return;
+
+                ctx.strokeStyle = route.color;
+                ctx.lineWidth = 3;
+                ctx.setLineDash([]);
+
+                // 绘制路径线
+                ctx.beginPath();
+                const startPos = toCanvasCoords(route.path[0][0], route.path[0][1]);
+                ctx.moveTo(startPos.x, startPos.y);
+
+                for (let i = 1; i < route.path.length; i++) {
+                    const pos = toCanvasCoords(route.path[i][0], route.path[i][1]);
+                    ctx.lineTo(pos.x, pos.y);
+                }
+                ctx.stroke();
+
+                // 绘制方向箭头
+                for (let i = 0; i < route.path.length - 1; i++) {
+                    const start = toCanvasCoords(route.path[i][0], route.path[i][1]);
+                    const end = toCanvasCoords(route.path[i+1][0], route.path[i+1][1]);
+
+                    const dx = end.x - start.x;
+                    const dy = end.y - start.y;
+                    const length = Math.sqrt(dx * dx + dy * dy);
+                    const unitDx = dx / length;
+                    const unitDy = dy / length;
+
+                    const arrowSize = 10;
+                    const arrowX = start.x + dx * 0.5;
+                    const arrowY = start.y + dy * 0.5;
+
+                    ctx.save();
+                    ctx.translate(arrowX, arrowY);
+                    ctx.rotate(Math.atan2(dy, dx));
+
+                    ctx.fillStyle = route.color;
+                    ctx.beginPath();
+                    ctx.moveTo(0, 0);
+                    ctx.lineTo(-arrowSize, -arrowSize/2);
+                    ctx.lineTo(-arrowSize, arrowSize/2);
+                    ctx.closePath();
+                    ctx.fill();
+
+                    ctx.restore();
+                }
+
+                // 绘制订单点
+                for (let i = 1; i < route.path.length - 1; i++) {
+                    const pos = toCanvasCoords(route.path[i][0], route.path[i][1]);
+
+                    ctx.fillStyle = route.color;
+                    ctx.beginPath();
+                    ctx.arc(pos.x, pos.y, 5, 0, 2 * Math.PI);
+                    ctx.fill();
+
+                    ctx.fillStyle = 'white';
+                    ctx.font = '10px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(i.toString(), pos.x, pos.y);
+                }
+            });
+
+            // 绘制图例
+            let legendY = 20;
+            vizData.routes.forEach(route => {
+                ctx.fillStyle = route.color;
+                ctx.fillRect(20, legendY, 20, 3);
+
+                ctx.fillStyle = '#333';
+                ctx.font = '12px Arial';
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'top';
+                ctx.fillText(`无人机 ${route.drone_id + 1} (${route.order_count}单)`, 50, legendY - 3);
+
+                legendY += 20;
+            });
+        }
+
+        // 初始化页面
+        window.addEventListener('resize', () => {
+            const canvas = document.getElementById('routeCanvas');
+            if (canvas) {
+                drawRoutes({ routes: [], depot: [5,5] }); // 重绘画布
+            }
+        });
+
+        // 初始消息
+        addMessage('🚁 系统已就绪！您可以通过对话或参数设置来启动路径规划优化。', 'bot');
+    </script>
+</body>
+</html>
